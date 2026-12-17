@@ -1,0 +1,171 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ultimate Empires</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10101b;color:#f5f2ff;font-family:Arial}
+header{padding:18px;background:#19182a;border-bottom:1px solid #39334f}
+h1{margin:0;color:#d9bdff;font-size:22px}
+main{max-width:1000px;margin:auto;padding:16px}
+.panel{background:#1a1929;border:1px solid #39334f;border-radius:14px;padding:14px;margin-bottom:14px}
+input,button{border:0;border-radius:9px;padding:12px;font-size:15px}
+input{background:#29273c;color:white;width:100%;margin:4px 0}
+button{background:#8c5be8;color:white;font-weight:bold;margin:3px}
+.secondary{background:#37334b}
+.danger{background:#b63e53}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1}
+.stats{display:flex;gap:8px;flex-wrap:wrap}
+.stat{background:#29273c;padding:10px;border-radius:9px;flex:1;min-width:90px}
+#map{width:100%;background:#202b37;border-radius:12px}
+.tile{cursor:pointer;stroke:#10101b;stroke-width:3}
+.tiletext{font-size:13px;fill:white;pointer-events:none}
+#game{display:none}
+.players{display:flex;gap:8px;flex-wrap:wrap}
+.player{padding:8px;background:#29273c;border-radius:9px}
+#msg{color:#ffd477}
+</style>
+</head>
+<body>
+<header>
+<h1>👑 ULTIMATE EMPIRES</h1>
+<small>Real-time Multiplayer Strategy</small>
+</header>
+<main>
+<section id="lobby" class="panel">
+<h2>Imperiyangni boshlagin</h2>
+<input id="name" maxlength="16" placeholder="Imperator nomi" value="Hanzo">
+<div class="row">
+<button onclick="createRoom()">🏰 Yangi xona</button>
+<input id="room" placeholder="Xona kodi">
+<button class="secondary" onclick="joinRoom()">Kirish</button>
+</div>
+</section>
+
+<section id="game">
+<div class="panel">
+<div class="stats">
+<div class="stat">🪙 Oltin: <b id="gold">0</b></div>
+<div class="stat">🌾 Oziq: <b id="food">0</b></div>
+<div class="stat">⚔️ Armiya: <b id="army">0</b></div>
+<div class="stat">🏰 Hudud: <b id="land">0</b></div>
+</div>
+<p>Xona: <b id="code"></b>
+<button class="secondary" onclick="copyCode()">Nusxalash</button></p>
+<div class="players" id="players"></div>
+</div>
+
+<div class="panel">
+<h3>🌍 Imperiyalar xaritasi</h3>
+<p>Hududni tanla va jangga kirish!</p>
+<svg id="map" viewBox="0 0 720 390"></svg>
+<button onclick="recruit()">⚔️ Askar yollash</button>
+<button class="secondary" onclick="upgrade()">⬆️ Rivojlantirish</button>
+<button class="danger" onclick="attack()">🗡️ Hujum qilish</button>
+<p id="msg"></p>
+</div>
+</section>
+</main>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket=io();
+let me=null,roomId=null,selected=null;
+
+function getName(){
+return document.getElementById('name').value.trim()||'Imperator';
+}
+function createRoom(){
+socket.emit('create',{name:getName()});
+}
+function joinRoom(){
+socket.emit('join',{
+roomId:document.getElementById('room').value,
+name:getName()
+});
+}
+socket.on('joined',d=>{
+me=d.playerId;
+roomId=d.roomId;
+document.getElementById('lobby').style.display='none';
+document.getElementById('game').style.display='block';
+document.getElementById('code').textContent=roomId;
+msg('Xona yaratildi! Do‘stlaringizni taklif qiling.');
+});
+socket.on('errorMsg',msg);
+socket.on('notice',msg);
+function msg(t){
+document.getElementById('msg').textContent=t;
+}
+function copyCode(){
+navigator.clipboard?.writeText(roomId);
+msg('Xona kodi: '+roomId);
+}
+function recruit(){socket.emit('recruit');}
+function upgrade(){
+if(selected!==null)socket.emit('upgrade',{territoryId:selected});
+else msg('Avval hududni tanlang.');
+}
+function attack(){
+if(selected!==null)socket.emit('attack',{territoryId:selected});
+else msg('Avval hududni tanlang.');
+}
+socket.on('state',s=>{
+const p=s.players.find(x=>x.id===me);
+if(!p)return;
+gold.textContent=p.gold;
+food.textContent=p.food;
+army.textContent=p.army;
+land.textContent=p.territories;
+
+players.innerHTML=s.players.map(x=>
+`<span class="player" style="border-left:4px solid ${x.color}">
+👑 ${safe(x.name)} · ${x.score} XP · ${x.territories} hudud
+</span>`).join('');
+
+const svg=document.getElementById('map');
+svg.innerHTML='';
+s.territories.forEach(t=>{
+const owner=s.players.find(x=>x.id===t.owner);
+const fill=owner?owner.color:'#59616d';
+const g=document.createElementNS('http://www.w3.org/2000/svg','g');
+const r=document.createElementNS('http://www.w3.org/2000/svg','rect');
+r.setAttribute('x',t.x);
+r.setAttribute('y',t.y);
+r.setAttribute('width',135);
+r.setAttribute('height',105);
+r.setAttribute('rx',12);
+r.setAttribute('fill',fill);
+r.setAttribute('class','tile');
+if(selected===t.id)r.setAttribute('stroke','#fff');
+r.onclick=()=>{
+selected=t.id;
+socket.emit('requestState');
+};
+const tx=document.createElementNS('http://www.w3.org/2000/svg','text');
+tx.setAttribute('x',t.x+12);
+tx.setAttribute('y',t.y+34);
+tx.setAttribute('class','tiletext');
+tx.textContent=(owner?owner.name:'Mustaqil')+' · '+t.troops+' ⚔';
+const sub=document.createElementNS('http://www.w3.org/2000/svg','text');
+sub.setAttribute('x',t.x+12);
+sub.setAttribute('y',t.y+62);
+sub.setAttribute('class','tiletext');
+sub.textContent='Hudud '+(t.id+1)+' · Lv.'+t.level;
+g.append(r,tx,sub);
+svg.append(g);
+});
+});
+function safe(s){
+return String(s).replace(/[&<>"']/g,c=>({
+'&':'&amp;','<':'&lt;','>':'&gt;',
+'"':'&quot;',"'":'&#39;'
+}[c]));
+}
+</script>
+</body>
+</html>
